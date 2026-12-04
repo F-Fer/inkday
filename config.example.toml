@@ -1,0 +1,42 @@
+# inkday configuration. After editing, apply it with:  sudo systemctl restart inkday
+# Check that everything works with:                   inkday check
+
+# Your time zone (https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
+timezone = "Europe/Berlin"
+
+[weather]
+# Forecast from Open-Meteo, no API key needed. Find coordinates by right-clicking a place
+# in Google Maps or on https://www.openstreetmap.org.
+location_name = "Berlin"
+latitude = 52.52
+longitude = 13.405
+
+[calendar]
+# Google Calendar: open calendar.google.com > Settings > (your calendar) > "Integrate calendar"
+# and copy the "Secret address in iCal format". Add one line per calendar you want to see.
+# Any other iCal/webcal feed works too.
+ical_urls = [
+  # "https://calendar.google.com/calendar/ical/.../basic.ics",
+]
+
+[claude]
+# Shows how much of your Claude Pro/Max limits is left and when they reset.
+# Create a token on any computer with Claude Code installed:  claude setup-token
+# Leave empty to hide the Claude panel.
+oauth_token = ""
+
+[schedule]
+# Minutes between refreshes. Every refresh makes the panel flash for a few seconds,
+# but inkday skips the refresh when nothing on screen changed.
+refresh_minutes = 15
+# Also refresh exactly when a calendar event starts or ends.
+refresh_on_event_change = true
+# No refreshes during these hours. Remove both lines to refresh around the clock.
+quiet_from = "00:00"
+quiet_until = "06:00"
+
+[display]
+# Supported panels: "waveshare_7in5_v1" (Waveshare 7.5" e-Paper V1, 640x384, black/white).
+model = "waveshare_7in5_v1"
+# Turn the picture upside down, e.g. if the cable has to come out at the top of your case.
+flip = false

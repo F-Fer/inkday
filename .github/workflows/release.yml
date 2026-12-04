@@ -1,0 +1,49 @@
+name: Release
+
+# Push a tag like v0.1.0 to build the Raspberry Pi binaries and publish a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target:
+          - aarch64-unknown-linux-musl      # Pi 3/4/5/Zero 2 with 64-bit Raspberry Pi OS
+          - armv7-unknown-linux-musleabihf  # Pi 2/3/4 with 32-bit Raspberry Pi OS
+          - arm-unknown-linux-musleabihf    # Pi 1/Zero (ARMv6)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - uses: mlugg/setup-zig@v2
+      - run: cargo install --locked cargo-zigbuild
+      - run: cargo zigbuild --release --target ${{ matrix.target }}
+      - run: cp target/${{ matrix.target }}/release/inkday inkday-${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inkday-${{ matrix.target }}
+          path: inkday-${{ matrix.target }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: (cd dist && sha256sum inkday-* > SHA256SUMS)
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
