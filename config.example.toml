@@ -23,7 +23,13 @@ ical_urls = [
 # Shows how much of your Claude Pro/Max limits is left and when they reset.
 # Create a token on any computer with Claude Code installed:  claude setup-token
 # Leave empty to hide the Claude panel.
+#
+# How it works: on every refresh inkday asks Claude Code on the Pi for a one-word reply
+# (a few hundred tokens of Claude Haiku) and reads your limits from the answer. That uses a
+# tiny bit of your plan, and when no 5-hour session is running it starts one.
 oauth_token = ""
+# Path to Claude Code, if it is not where the install script puts it.
+# command = "/usr/local/bin/claude"
 
 [schedule]
 # Minutes between refreshes. Every refresh makes the panel flash for a few seconds,

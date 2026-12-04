@@ -184,7 +184,7 @@ fn check(path: &Option<PathBuf>) -> Result<()> {
     if cfg.claude.oauth_token.trim().is_empty() {
         println!("Claude      not configured");
     } else {
-        match claude::fetch(&agent, &cfg.claude.oauth_token) {
+        match claude::fetch(&cfg.claude) {
             Ok(u) => {
                 let show = |name: &str, l: &Option<claude::Limit>| match l {
                     Some(l) => println!(

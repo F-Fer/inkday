@@ -122,7 +122,7 @@ impl App {
         let r = weather::fetch(&self.agent, &self.cfg.weather, self.tz, now);
         self.weather.update(r);
         if !self.cfg.claude.oauth_token.trim().is_empty() {
-            let r = claude::fetch(&self.agent, &self.cfg.claude.oauth_token);
+            let r = claude::fetch(&self.cfg.claude);
             self.claude.update(r);
         }
     }
@@ -147,6 +147,13 @@ impl App {
             ClaudePanel::Unavailable(
                 "Token expired: run `claude setup-token` and update the config",
             )
+        } else if self
+            .claude
+            .error
+            .as_ref()
+            .is_some_and(|(e, _)| e.contains("not installed"))
+        {
+            ClaudePanel::Unavailable("Claude Code is not installed on this device")
         } else {
             ClaudePanel::Unavailable("Usage not available right now")
         };

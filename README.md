@@ -50,6 +50,11 @@ Each setting is explained in the file. You need:
 | Calendar address | [Google Calendar](https://calendar.google.com) → Settings → *your calendar* → **Integrate calendar** → **Secret address in iCal format**. One line per calendar. Any other iCal feed works too. |
 | Claude token (optional) | On any computer with [Claude Code](https://claude.com/claude-code): run `claude setup-token` and paste the token |
 
+For the Claude panel the install script also installs Claude Code on the Pi (skip that with
+`INKDAY_SKIP_CLAUDE=1`). Claude subscriptions have no usage API, so on every refresh inkday asks Claude Code for a
+one-word reply with Claude Haiku and reads your limits from it. Each check uses a few hundred tokens of your plan, and
+when no 5-hour session is running it starts one.
+
 Treat the calendar address and the token like passwords. The config file is only readable by root and the service.
 
 ### 4. Check and start
@@ -68,7 +73,7 @@ That's it. The display updates by itself from now on, also after a power cut.
 | See what it is doing | `journalctl -u inkday -f` |
 | Apply config changes | `sudo systemctl restart inkday` |
 | Wipe the display (e.g. before storing it) | `sudo systemctl stop inkday && sudo inkday clear` |
-| Update to the latest version | run the install command again |
+| Update to the latest version (also updates Claude Code) | run the install command again |
 
 ### Wi-Fi
 
@@ -115,8 +120,8 @@ which is what the install script downloads.
 - **"Calendar offline"**: run `sudo inkday check` to see the error. A secret iCal address stops working if you reset
   it in Google Calendar.
 - **"Token expired" in the Claude panel**: run `claude setup-token` again and replace the token in the config.
-  The Claude usage numbers come from the same service Claude Code's `/usage` screen uses. It is not an official
-  public API and may change.
+  Tokens are valid for one year.
+- **"Claude Code is not installed"**: run the install command again (without `INKDAY_SKIP_CLAUDE`).
 
 ## Credits
 

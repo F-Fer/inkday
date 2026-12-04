@@ -118,6 +118,9 @@ pub struct ClaudeConfig {
     /// OAuth token from `claude setup-token`. Leave empty to hide the Claude panel.
     #[serde(default)]
     pub oauth_token: String,
+    /// Path to the Claude Code executable. Empty: look in PATH and where the installer puts it.
+    #[serde(default)]
+    pub command: String,
 }
 
 impl Config {

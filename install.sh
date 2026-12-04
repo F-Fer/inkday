@@ -6,6 +6,7 @@
 # Options (environment variables):
 #   INKDAY_VERSION=v0.1.0   install a specific release instead of the latest one
 #   INKDAY_BINARY=/path     install a binary you built yourself instead of downloading one
+#   INKDAY_SKIP_CLAUDE=1    do not install Claude Code (only needed for the Claude usage panel)
 set -euo pipefail
 
 REPO="${INKDAY_REPO:-YOUR-GITHUB-USER/inkday}"
@@ -13,6 +14,7 @@ BIN=/usr/local/bin/inkday
 CONF_DIR=/etc/inkday
 CONF="$CONF_DIR/config.toml"
 SERVICE_USER=inkday
+STATE_DIR=/var/lib/inkday
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -65,8 +67,11 @@ fi
 # --- service user and config --------------------------------------------------------------------
 if ! id "$SERVICE_USER" >/dev/null 2>&1; then
   say "Creating system user $SERVICE_USER"
-  useradd --system --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
+  useradd --system --home-dir "$STATE_DIR" --no-create-home --shell /usr/sbin/nologin "$SERVICE_USER"
+else
+  usermod -d "$STATE_DIR" "$SERVICE_USER" 2>/dev/null || true
 fi
+install -d -m 750 -o "$SERVICE_USER" -g "$SERVICE_USER" "$STATE_DIR"
 for g in spi gpio; do
   getent group "$g" >/dev/null && usermod -aG "$g" "$SERVICE_USER"
 done
@@ -88,6 +93,14 @@ fi
 chown root:"$SERVICE_USER" "$CONF"
 chmod 640 "$CONF"
 
+# --- Claude Code (reports the Claude usage limits) ----------------------------------------------
+if [ "${INKDAY_SKIP_CLAUDE:-0}" != 1 ]; then
+  say "Installing Claude Code for the Claude usage panel (skip with INKDAY_SKIP_CLAUDE=1)"
+  (cd "$STATE_DIR" && runuser -u "$SERVICE_USER" -- env HOME="$STATE_DIR" \
+    bash -c 'curl -fsSL https://claude.ai/install.sh | bash' >/dev/null) \
+    || echo "    Could not install Claude Code; the Claude panel will stay empty."
+fi
+
 # --- systemd ------------------------------------------------------------------------------------
 cat >/etc/systemd/system/inkday.service <<EOF
 [Unit]
@@ -97,6 +110,8 @@ After=network-online.target time-sync.target
 
 [Service]
 User=$SERVICE_USER
+WorkingDirectory=$STATE_DIR
+Environment=HOME=$STATE_DIR
 ExecStart=$BIN run --config $CONF
 Restart=always
 RestartSec=30
