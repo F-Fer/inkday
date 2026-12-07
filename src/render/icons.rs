@@ -73,6 +73,15 @@ impl Icon {
             _ => (0.0, 0.0, 1.0),
         };
         let cloud = sd_cloud(p, cdx, cdy, cs);
+        // The cloud is a union of shapes, whose distance is only a bound inside it: where two
+        // shape edges meet deep inside, |d| can be small and would leave stray dots. Only draw
+        // outline pixels that have open space within one line width.
+        let cloud_edge = ring(cloud)
+            && (cloud > 0.0
+                || (0..8).any(|i| {
+                    let a = i as f32 * std::f32::consts::FRAC_PI_4;
+                    sd_cloud(P(p.0 + a.cos() * t, p.1 + a.sin() * t), cdx, cdy, cs) > 0.0
+                }));
 
         let celestial = |p: P, c: P, r: f32| -> bool {
             if self.day {
@@ -102,31 +111,31 @@ impl Icon {
         match self.sky {
             Sky::Clear => celestial(p, P(0.5, 0.5), 0.2),
             Sky::PartlyCloudy => {
-                ring(cloud) || (cloud > t * 1.5 && celestial(p, P(0.36, 0.36), 0.15))
+                cloud_edge || (cloud > t * 1.5 && celestial(p, P(0.36, 0.36), 0.15))
             }
-            Sky::Cloudy => ring(cloud),
+            Sky::Cloudy => cloud_edge,
             Sky::Fog => {
-                ring(cloud)
+                cloud_edge
                     || [0.80, 0.92].iter().enumerate().any(|(i, &y)| {
                         let x0 = 0.18 + i as f32 * 0.1;
                         sd_segment(p, P(x0, y), P(x0 + 0.62, y)) <= t / 2.0
                     })
             }
             Sky::Drizzle => {
-                ring(cloud)
+                cloud_edge
                     || [0.36, 0.52, 0.68].iter().enumerate().any(|(i, &x)| {
                         let y = 0.78 + (i % 2) as f32 * 0.09;
                         sd_segment(p, P(x, y), P(x - 0.02, y + 0.04)) <= t / 2.0
                     })
             }
             Sky::Rain => {
-                ring(cloud)
+                cloud_edge
                     || [0.34, 0.51, 0.68]
                         .iter()
                         .any(|&x| sd_segment(p, P(x, 0.74), P(x - 0.06, 0.94)) <= t / 2.0)
             }
             Sky::Snow => {
-                ring(cloud)
+                cloud_edge
                     || [(0.34, 0.80), (0.52, 0.90), (0.70, 0.80)]
                         .iter()
                         .any(|&(x, y)| sd_circle(p, P(x, y), t * 0.85) <= 0.0)
@@ -151,7 +160,7 @@ impl Icon {
                         || grow(P(p.0, p.1 + o))
                         || grow(P(p.0, p.1 - o))
                 };
-                near_bolt || (ring(cloud) && !gap)
+                near_bolt || (cloud_edge && !gap)
             }
         }
     }

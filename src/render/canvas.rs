@@ -29,10 +29,8 @@ impl Ink {
 }
 
 pub struct Fonts {
-    pub regular: Font,
-    pub medium: Font,
-    pub semibold: Font,
-    pub display: Font,
+    /// Inter Display Bold, the only weight used: thinner strokes break up on the V1 panel.
+    pub bold: Font,
 }
 
 impl Fonts {
@@ -48,10 +46,7 @@ impl Fonts {
             .map_err(|e| anyhow::anyhow!("font: {e}"))
         };
         Ok(Fonts {
-            regular: load(include_bytes!("../../assets/fonts/Inter-Regular.ttf"))?,
-            medium: load(include_bytes!("../../assets/fonts/Inter-Medium.ttf"))?,
-            semibold: load(include_bytes!("../../assets/fonts/Inter-SemiBold.ttf"))?,
-            display: load(include_bytes!("../../assets/fonts/InterDisplay-Bold.ttf"))?,
+            bold: load(include_bytes!("../../assets/fonts/InterDisplay-Bold.ttf"))?,
         })
     }
 }
@@ -154,7 +149,7 @@ impl Canvas {
     pub fn text(&mut self, font: &Font, size: f32, x: f32, y: f32, text: &str, ink: Ink) -> f32 {
         let mut pen = x;
         let mut prev: Option<char> = None;
-        for c in text.chars() {
+        for c in text.chars().filter(|&c| drawable(font, c)) {
             if let Some(p) = prev {
                 pen += font.horizontal_kern(p, c, size).unwrap_or(0.0);
             }
@@ -172,24 +167,6 @@ impl Canvas {
             prev = Some(c);
         }
         pen - x
-    }
-
-    /// Text with extra spacing between letters, used for small uppercase labels.
-    pub fn spaced_text(
-        &mut self,
-        font: &Font,
-        size: f32,
-        x: f32,
-        y: f32,
-        text: &str,
-        spacing: f32,
-        ink: Ink,
-    ) -> f32 {
-        let mut pen = x;
-        for c in text.chars() {
-            pen += self.text(font, size, pen, y, &c.to_string(), ink) + spacing;
-        }
-        pen - x - spacing
     }
 
     pub fn save_png(&self, path: &Path) -> Result<()> {
@@ -213,10 +190,22 @@ impl Canvas {
     }
 }
 
+/// Characters the font has no glyph for (e.g. emoji in event titles) would show up as a solid
+/// "missing glyph" box, so they are left out.
+fn drawable(font: &Font, c: char) -> bool {
+    c.is_whitespace() || font.lookup_glyph_index(c) != 0
+}
+
+/// `text` without characters the font cannot draw, with the gaps they leave collapsed.
+pub fn tidy(font: &Font, text: &str) -> String {
+    let kept: String = text.chars().filter(|&c| drawable(font, c)).collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub fn text_width(font: &Font, size: f32, text: &str) -> f32 {
     let mut w = 0.0;
     let mut prev: Option<char> = None;
-    for c in text.chars() {
+    for c in text.chars().filter(|&c| drawable(font, c)) {
         if let Some(p) = prev {
             w += font.horizontal_kern(p, c, size).unwrap_or(0.0);
         }

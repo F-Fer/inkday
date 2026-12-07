@@ -1,24 +1,38 @@
 //! The dashboard layout.
+//!
+//! Designed for the 7.5" V1 panel, which draws thin strokes unreliably: all text is at least
+//! 22 px in SemiBold or Bold, there are no hairlines, and shapes are solid or outlined at 3 px.
 
 pub mod canvas;
 pub mod icons;
 
-use chrono::{DateTime, Datelike, TimeDelta, Timelike};
+use chrono::{DateTime, Datelike, TimeDelta};
 use chrono_tz::Tz;
 
 use crate::calendar::Event;
 use crate::claude::{Limit, Usage};
 use crate::weather::Weather;
-use canvas::{Canvas, Fonts, Ink, ellipsize, text_width, wrap};
+use canvas::{Canvas, Fonts, Ink, ellipsize, text_width, tidy, wrap};
 
 pub const WIDTH: u32 = 640;
 pub const HEIGHT: u32 = 384;
 
 const MARGIN: f32 = 24.0;
-const HEADER_RULE_Y: i32 = 98;
-const BODY_TOP: f32 = 124.0;
-const SPLIT_X: f32 = 404.0; // left edge of the right column
-const RIGHT_X: f32 = 428.0;
+const RIGHT: f32 = WIDTH as f32 - MARGIN;
+const RULE_Y: i32 = 118;
+const RULE_H: i32 = 4;
+const EVENTS_TOP: f32 = 136.0;
+/// Top of the Claude band at the bottom.
+const CLAUDE_TOP: f32 = 300.0;
+
+/// Text sizes. Nothing smaller than `SMALL` is drawn.
+const DAY: f32 = 56.0;
+const BIG: f32 = 28.0;
+const MID: f32 = 24.0;
+const SMALL: f32 = 22.0;
+
+const ROW_H: f32 = 38.0;
+const TIME_W: f32 = 96.0;
 
 pub enum ClaudePanel<'a> {
     Hidden,
@@ -41,40 +55,27 @@ pub fn render(fonts: &Fonts, s: &Screen) -> Canvas {
     header(&mut c, fonts, s);
     c.hline(
         MARGIN as i32,
-        HEADER_RULE_Y,
-        (WIDTH as f32 - 2.0 * MARGIN) as i32,
-        2,
+        RULE_Y,
+        (RIGHT - MARGIN) as i32,
+        RULE_H,
         Ink::Black,
     );
-    agenda(&mut c, fonts, s);
-    // Thin vertical divider between the columns.
-    let mut y = BODY_TOP as i32 - 6;
-    while y < HEIGHT as i32 - 20 {
-        c.set(SPLIT_X as i32, y, Ink::Black);
-        y += 3;
-    }
-    let mut y = BODY_TOP;
-    if let Some(w) = s.weather {
-        y = forecast(&mut c, fonts, w, y);
+    let claude_shown = !matches!(s.claude, ClaudePanel::Hidden);
+    let mut bottom = if claude_shown {
+        CLAUDE_TOP - 14.0
     } else {
-        label(&mut c, fonts, RIGHT_X, y, "WEATHER");
-        c.text(
-            &fonts.regular,
-            15.0,
-            RIGHT_X,
-            y + 26.0,
-            "Not available",
-            Ink::Black,
-        );
-        y += 52.0;
+        HEIGHT as f32 - 16.0
+    };
+    if !s.notices.is_empty() {
+        let text = ellipsize(&fonts.bold, SMALL, &s.notices.join(", "), RIGHT - MARGIN);
+        c.text(&fonts.bold, SMALL, MARGIN, bottom - 4.0, &text, Ink::Black);
+        bottom -= 34.0;
     }
-    claude(&mut c, fonts, s, y + 20.0);
-    notices(&mut c, fonts, s);
+    agenda(&mut c, fonts, s, bottom);
+    if claude_shown {
+        claude(&mut c, fonts, s);
+    }
     c
-}
-
-fn label(c: &mut Canvas, fonts: &Fonts, x: f32, y: f32, text: &str) -> f32 {
-    c.spaced_text(&fonts.semibold, 12.0, x, y, text, 1.6, Ink::Black)
 }
 
 fn fmt_temp(t: f64) -> String {
@@ -90,42 +91,67 @@ fn hm(t: &DateTime<Tz>) -> String {
     t.format("%H:%M").to_string()
 }
 
-// ---------------------------------------------------------------------------------------------
-
-fn header(c: &mut Canvas, f: &Fonts, s: &Screen) {
-    let weekday = s.now.format("%A").to_string();
-    c.text(&f.display, 46.0, MARGIN - 2.0, 58.0, &weekday, Ink::Black);
-    let date = format!("{} {}", s.now.day(), s.now.format("%B"));
-    c.text(&f.medium, 20.0, MARGIN, 84.0, &date, Ink::Black);
-
-    if let Some(w) = s.weather {
-        let icon = 62;
-        let right = WIDTH as f32 - MARGIN;
-        let ix = right as i32 - icon;
-        icons::weather_icon(c, w.sky, w.is_day, ix, 14, icon, 3.0);
-        let temp = fmt_temp(w.temp);
-        let tw = text_width(&f.display, 46.0, &temp);
-        let tx = ix as f32 - 12.0 - tw;
-        c.text(&f.display, 46.0, tx, 58.0, &temp, Ink::Black);
-        let line = format!("{} · feels {}", w.sky.describe(), fmt_temp(w.feels_like));
-        let lw = text_width(&f.regular, 15.0, &line);
-        c.text(&f.regular, 15.0, right - lw, 84.0, &line, Ink::Black);
-    }
+fn text_right(
+    c: &mut Canvas,
+    font: &fontdue::Font,
+    size: f32,
+    right: f32,
+    y: f32,
+    text: &str,
+    ink: Ink,
+) {
+    let w = text_width(font, size, text);
+    c.text(font, size, right - w, y, text, ink);
 }
 
 // ---------------------------------------------------------------------------------------------
 
-fn agenda(c: &mut Canvas, f: &Fonts, s: &Screen) {
+fn header(c: &mut Canvas, f: &Fonts, s: &Screen) {
+    let weekday = s.now.format("%A").to_string();
+    c.text(&f.bold, DAY, MARGIN - 2.0, 62.0, &weekday, Ink::Black);
+    let date = format!("{} {}", s.now.day(), s.now.format("%B"));
+    c.text(&f.bold, BIG, MARGIN, 100.0, &date, Ink::Black);
+
+    let Some(w) = s.weather else {
+        text_right(c, &f.bold, MID, RIGHT, 62.0, "No weather", Ink::Black);
+        return;
+    };
+    let icon = 76;
+    let ix = RIGHT as i32 - icon;
+    icons::weather_icon(c, w.sky, w.is_day, ix, 12, icon, 5.0);
+    text_right(
+        c,
+        &f.bold,
+        DAY,
+        ix as f32 - 12.0,
+        66.0,
+        &fmt_temp(w.temp),
+        Ink::Black,
+    );
+
+    // Today's high and low, plus the chance of rain when it is worth knowing, under the
+    // temperature so it never runs into the icon (fog and rain draw below the cloud).
+    let right = ix as f32 - 12.0;
+    let hl = format!("{} / {}", fmt_temp(w.today_max), fmt_temp(w.today_min));
+    let line = if w.today_precip_prob >= 30 {
+        format!("{hl}   Rain {}%", w.today_precip_prob)
+    } else {
+        hl
+    };
+    text_right(c, &f.bold, MID, right, 100.0, &line, Ink::Black);
+}
+
+// ---------------------------------------------------------------------------------------------
+
+fn agenda(c: &mut Canvas, f: &Fonts, s: &Screen, bottom: f32) {
     let x = MARGIN;
-    let width = SPLIT_X - 20.0 - x;
-    let bottom = HEIGHT as f32 - if s.notices.is_empty() { 16.0 } else { 40.0 };
+    let width = RIGHT - MARGIN;
     let Some(events) = s.events else {
-        label(c, f, x, BODY_TOP, "TODAY");
         c.text(
-            &f.regular,
-            18.0,
+            &f.bold,
+            BIG,
             x,
-            BODY_TOP + 34.0,
+            EVENTS_TOP + 30.0,
             "Calendar not available",
             Ink::Black,
         );
@@ -138,7 +164,7 @@ fn agenda(c: &mut Canvas, f: &Fonts, s: &Screen) {
         let last = (e.end - TimeDelta::seconds(1)).date_naive().max(start);
         start <= d && d <= last
     };
-    let today_all_day: Vec<&Event> = events
+    let all_day: Vec<&Event> = events
         .iter()
         .filter(|e| e.all_day && on(e, today))
         .collect();
@@ -146,124 +172,103 @@ fn agenda(c: &mut Canvas, f: &Fonts, s: &Screen) {
         .iter()
         .filter(|e| !e.all_day && e.end > s.now && e.start.date_naive() <= today)
         .collect();
-    let tomorrow_all_day: Vec<&Event> = events
-        .iter()
-        .filter(|e| e.all_day && on(e, tomorrow))
-        .collect();
     let tomorrow_timed: Vec<&Event> = events
         .iter()
         .filter(|e| !e.all_day && e.start.date_naive() == tomorrow)
         .collect();
 
-    let mut y = BODY_TOP;
-    label(c, f, x, y, "TODAY");
-    y += 12.0;
-    y = all_day_chips(c, f, &today_all_day, x, y, width);
-    if today_timed.is_empty() {
-        y += 26.0;
-        let msg = if today_all_day.is_empty() {
-            "Nothing planned today"
-        } else {
-            "No more appointments today"
-        };
-        c.text(&f.regular, 18.0, x, y, msg, Ink::Black);
-        y += 14.0;
+    let mut y = all_day_pills(c, f, &all_day, x, EVENTS_TOP, width, bottom);
+
+    // With nothing left today, look ahead to tomorrow instead.
+    let (list, label) = if !today_timed.is_empty() {
+        (today_timed, None)
+    } else if !tomorrow_timed.is_empty() {
+        (tomorrow_timed, Some("Tomorrow"))
     } else {
-        let mut shown = 0;
-        for (i, e) in today_timed.iter().enumerate() {
-            let remaining = today_timed.len() - i;
-            // Keep room for a "+N more" line if this one would not be the last that fits.
-            if y + ROW_H > bottom
-                || (remaining > 1 && y + 2.0 * ROW_H > bottom && y + ROW_H + 22.0 > bottom)
-            {
-                break;
-            }
-            y = event_row(c, f, e, s.now, x, y + 8.0, width);
-            shown += 1;
+        let msg = if all_day.is_empty() {
+            "Nothing planned"
+        } else {
+            "Nothing else today"
+        };
+        if y + ROW_H <= bottom + 6.0 {
+            c.text(&f.bold, BIG, x, y + 30.0, msg, Ink::Black);
         }
-        if shown < today_timed.len() {
-            let more = format!("+{} more today", today_timed.len() - shown);
-            c.text(&f.medium, 14.0, x + TIME_W, y + 18.0, &more, Ink::Black);
-            y += 24.0;
+        return;
+    };
+    if let Some(label) = label {
+        if y + 30.0 + ROW_H > bottom + 6.0 {
+            return;
         }
+        c.text(&f.bold, MID, x, y + 24.0, label, Ink::Black);
+        y += 30.0;
     }
 
-    // Tomorrow, if there is room for at least the label and one line.
-    if y + 30.0 + 30.0 <= bottom && (!tomorrow_timed.is_empty() || !tomorrow_all_day.is_empty()) {
-        y += 26.0;
-        label(c, f, x, y, "TOMORROW");
-        y += 12.0;
-        y = all_day_chips(c, f, &tomorrow_all_day, x, y, width);
-        for e in &tomorrow_timed {
-            if y + 26.0 > bottom {
-                break;
-            }
-            y += 24.0;
-            c.text(&f.semibold, 16.0, x, y, &hm(&e.start), Ink::Black);
-            let title = ellipsize(&f.regular, 16.0, &e.title, width - TIME_W);
-            c.text(&f.regular, 16.0, x + TIME_W, y, &title, Ink::Black);
-        }
+    let fit = ((bottom + 6.0 - y) / ROW_H).floor().max(0.0) as usize;
+    let shown = list.len().min(fit);
+    for (i, e) in list.iter().take(shown).enumerate() {
+        // The last row that fits also says how many did not.
+        let hidden = list.len() - shown;
+        let more = (i + 1 == shown && hidden > 0).then(|| format!("+{hidden} more"));
+        event_row(c, f, e, s.now, y, more.as_deref());
+        y += ROW_H;
     }
 }
 
-const ROW_H: f32 = 48.0;
-const TIME_W: f32 = 64.0;
-
-fn all_day_chips(
+/// All-day events as solid black pills with white text. Returns the y below them.
+fn all_day_pills(
     c: &mut Canvas,
     f: &Fonts,
     events: &[&Event],
     x: f32,
-    mut y: f32,
+    y: f32,
     width: f32,
+    bottom: f32,
 ) -> f32 {
     if events.is_empty() {
         return y;
     }
-    y += 8.0;
-    let mut cx = x;
-    let h = 24.0;
-    for (i, e) in events.iter().enumerate() {
-        let max_w = (x + width - cx - 20.0).max(60.0);
-        let text = ellipsize(&f.semibold, 14.0, &e.title, max_w.min(width - 20.0));
-        let w = text_width(&f.semibold, 14.0, &text) + 20.0;
-        if cx + w > x + width && cx > x {
-            cx = x;
-            y += h + 6.0;
-            if i >= 4 {
-                break;
-            }
+    let h = 34.0;
+    let pad = 14.0;
+    let (mut cx, mut cy) = (x - 6.0, y);
+    for e in events {
+        let max = width + 12.0 - 2.0 * pad;
+        let text = ellipsize(&f.bold, MID, &tidy(&f.bold, &e.title), max);
+        let w = text_width(&f.bold, MID, &text) + 2.0 * pad;
+        if cx + w > x + width + 6.0 && cx > x {
+            cx = x - 6.0;
+            cy += h + 8.0;
         }
-        c.fill_round_rect(cx, y, w, h, h / 2.0, Ink::Black);
-        c.text(&f.semibold, 14.0, cx + 10.0, y + 17.0, &text, Ink::White);
-        cx += w + 6.0;
+        if cy + h > bottom {
+            break;
+        }
+        c.fill_round_rect(cx, cy, w, h, h / 2.0, Ink::Black);
+        c.text(&f.bold, MID, cx + pad, cy + 25.0, &text, Ink::White);
+        cx += w + 10.0;
     }
-    y + h
+    cy + h + 6.0
 }
 
-/// One timed event. `y` is the top of the row; returns the bottom.
-fn event_row(
-    c: &mut Canvas,
-    f: &Fonts,
-    e: &Event,
-    now: DateTime<Tz>,
-    x: f32,
-    y: f32,
-    width: f32,
-) -> f32 {
+/// One timed event on a single line. `y` is the top of the row.
+fn event_row(c: &mut Canvas, f: &Fonts, e: &Event, now: DateTime<Tz>, y: f32, more: Option<&str>) {
+    let (x, width) = (MARGIN, RIGHT - MARGIN);
     let ongoing = e.start <= now && now < e.end;
     let ink = if ongoing { Ink::White } else { Ink::Black };
+    let base = y + 28.0;
+    let mut title_w = width - TIME_W;
     if ongoing {
-        c.fill_round_rect(
-            x - 10.0,
-            y - 2.0,
-            width + 20.0,
-            ROW_H - 4.0,
-            8.0,
-            Ink::Black,
-        );
+        c.fill_round_rect(x - 10.0, y - 1.0, width + 20.0, ROW_H, 10.0, Ink::Black);
     }
-    let base = y + 19.0;
+    // Right-hand note: how many more events follow, or when the current one ends.
+    let note = more
+        .map(str::to_string)
+        .or_else(|| ongoing.then(|| format!("until {}", hm(&e.end))));
+    if let Some(note) = note {
+        let nw = text_width(&f.bold, SMALL, &note);
+        if nw + 120.0 < title_w {
+            c.text(&f.bold, SMALL, x + width - nw, base - 1.0, &note, ink);
+            title_w -= nw + 16.0;
+        }
+    }
     let time = if ongoing {
         "Now".to_string()
     } else if e.start.date_naive() < now.date_naive() {
@@ -271,125 +276,32 @@ fn event_row(
     } else {
         hm(&e.start)
     };
-    c.text(&f.semibold, 18.0, x, base, &time, ink);
-
-    let title = ellipsize(&f.medium, 18.0, &e.title, width - TIME_W);
-    c.text(&f.medium, 18.0, x + TIME_W, base, &title, ink);
-
-    let mut detail = if ongoing {
-        let left = (e.end - now).num_minutes().max(1);
-        if e.end.date_naive() == now.date_naive() {
-            format!("until {} · {} left", hm(&e.end), duration(left))
-        } else {
-            format!("until {} {}", e.end.format("%a"), hm(&e.end))
-        }
-    } else if e.end.date_naive() != e.start.date_naive() {
-        format!("until {} {}", e.end.format("%a"), hm(&e.end))
-    } else if e.end > e.start {
-        format!("{} – {}", hm(&e.start), hm(&e.end))
-    } else {
-        String::new()
-    };
-    if let Some(loc) = &e.location {
-        if !detail.is_empty() {
-            detail.push_str(" · ");
-        }
-        detail.push_str(loc.lines().next().unwrap_or_default());
-    }
-    if !detail.is_empty() {
-        let d = ellipsize(&f.regular, 14.0, &detail, width - TIME_W);
-        c.text(&f.regular, 14.0, x + TIME_W, base + 19.0, &d, ink);
-    }
-    y + ROW_H - 8.0
-}
-
-fn duration(minutes: i64) -> String {
-    match (minutes / 60, minutes % 60) {
-        (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m} min"),
-    }
+    c.text(&f.bold, BIG, x, base, &time, ink);
+    let title = ellipsize(&f.bold, BIG, &tidy(&f.bold, &e.title), title_w);
+    c.text(&f.bold, BIG, x + TIME_W, base, &title, ink);
 }
 
 // ---------------------------------------------------------------------------------------------
 
-fn forecast(c: &mut Canvas, f: &Fonts, w: &Weather, y: f32) -> f32 {
-    let x = RIGHT_X;
-    let right = WIDTH as f32 - MARGIN;
-    let lw = label(c, f, x, y, "TODAY IN ");
-    c.spaced_text(
-        &f.semibold,
-        12.0,
-        x + lw + 1.6,
-        y,
-        &w.location.to_uppercase(),
-        1.6,
-        Ink::Black,
-    );
-
-    // High / low and rain chance for the day.
-    let hl = format!("{} / {}", fmt_temp(w.today_max), fmt_temp(w.today_min));
-    c.text(&f.semibold, 18.0, x, y + 28.0, &hl, Ink::Black);
-    let rain = if w.today_precip_prob >= 10 || w.today_precip_mm >= 0.1 {
-        format!("Rain {}%", w.today_precip_prob)
-    } else {
-        "Dry".to_string()
-    };
-    let rw = text_width(&f.medium, 15.0, &rain);
-    c.text(&f.medium, 15.0, right - rw, y + 28.0, &rain, Ink::Black);
-
-    // Hourly strip: four slots, three hours apart, starting with the next full hour.
-    let slots: Vec<_> = w.hours.iter().skip(1).step_by(3).take(4).collect();
-    let col_w = (right - x) / 4.0;
-    let top = y + 42.0;
-    for (i, h) in slots.iter().enumerate() {
-        let cx = x + col_w * i as f32 + col_w / 2.0;
-        let t = format!("{:02}", h.time.hour());
-        let tw = text_width(&f.medium, 13.0, &t);
-        c.text(&f.medium, 13.0, cx - tw / 2.0, top + 12.0, &t, Ink::Black);
-        let size = 32;
-        icons::weather_icon(
-            c,
-            h.sky,
-            h.is_day,
-            (cx - size as f32 / 2.0) as i32,
-            (top + 15.0) as i32,
-            size,
-            2.2,
-        );
-        let temp = fmt_temp(h.temp);
-        let tw = text_width(&f.semibold, 15.0, &temp);
-        c.text(
-            &f.semibold,
-            15.0,
-            cx - tw / 2.0,
-            top + 62.0,
-            &temp,
-            Ink::Black,
-        );
-        if h.precip_prob >= 20 {
-            let p = format!("{}%", h.precip_prob);
-            let pw = text_width(&f.regular, 12.0, &p);
-            c.text(&f.regular, 12.0, cx - pw / 2.0, top + 77.0, &p, Ink::Black);
-        }
-    }
-    top + 78.0
-}
-
-// ---------------------------------------------------------------------------------------------
-
-fn claude(c: &mut Canvas, f: &Fonts, s: &Screen, y: f32) {
+fn claude(c: &mut Canvas, f: &Fonts, s: &Screen) {
     let usage = match &s.claude {
         ClaudePanel::Hidden => return,
         ClaudePanel::Unavailable(msg) => {
-            label(c, f, RIGHT_X, y, "CLAUDE");
-            let lines = wrap(&f.regular, 14.0, msg, WIDTH as f32 - MARGIN - RIGHT_X, 2);
+            c.text(
+                &f.bold,
+                MID,
+                MARGIN,
+                CLAUDE_TOP + 24.0,
+                "Claude",
+                Ink::Black,
+            );
+            let lines = wrap(&f.bold, SMALL, msg, RIGHT - MARGIN, 2);
             for (i, l) in lines.iter().enumerate() {
                 c.text(
-                    &f.regular,
-                    14.0,
-                    RIGHT_X,
-                    y + 24.0 + i as f32 * 18.0,
+                    &f.bold,
+                    SMALL,
+                    MARGIN,
+                    CLAUDE_TOP + 54.0 + i as f32 * 28.0,
                     l,
                     Ink::Black,
                 );
@@ -398,41 +310,38 @@ fn claude(c: &mut Canvas, f: &Fonts, s: &Screen, y: f32) {
         }
         ClaudePanel::Usage(u) => u,
     };
-    label(c, f, RIGHT_X, y, "CLAUDE");
-    let mut y = y + 2.0;
+    let gap = 24.0;
+    let col_w = (RIGHT - MARGIN - gap) / 2.0;
     if let Some(l) = &usage.session {
-        y = limit_row(c, f, "Session", l, s.now, y);
+        limit(c, f, "Session", l, s.now, MARGIN, col_w);
     }
     if let Some(l) = &usage.weekly {
-        limit_row(c, f, "Week", l, s.now, y + 2.0);
+        limit(c, f, "Week", l, s.now, MARGIN + col_w + gap, col_w);
     }
 }
 
-fn limit_row(c: &mut Canvas, f: &Fonts, name: &str, l: &Limit, now: DateTime<Tz>, y: f32) -> f32 {
-    let x = RIGHT_X;
-    let right = WIDTH as f32 - MARGIN;
-    let base = y + 18.0;
-    c.text(&f.medium, 15.0, x, base, name, Ink::Black);
+fn limit(c: &mut Canvas, f: &Fonts, name: &str, l: &Limit, now: DateTime<Tz>, x: f32, w: f32) {
+    let top = CLAUDE_TOP;
+    let base = top + 24.0;
+    c.text(&f.bold, MID, x, base, name, Ink::Black);
     let pct = format!("{}% left", (100.0 - l.used_pct).round() as i64);
-    let pw = text_width(&f.semibold, 15.0, &pct);
-    c.text(&f.semibold, 15.0, right - pw, base, &pct, Ink::Black);
+    text_right(c, &f.bold, MID, x + w, base, &pct, Ink::Black);
 
-    // Bar shows what is left: a full bar means the whole limit is available.
-    let by = base + 6.0;
-    let bh = 8.0;
-    let bw = right - x;
+    // The bar shows what is left: a full bar means the whole limit is available.
+    let by = base + 10.0;
+    let bh = 18.0;
     c.stroke_round_rect(
-        x + 0.75,
-        by + 0.75,
-        bw - 1.5,
-        bh - 1.5,
+        x + 1.5,
+        by + 1.5,
+        w - 3.0,
+        bh - 3.0,
         bh / 2.0,
-        1.5,
+        3.0,
         Ink::Black,
     );
     let left = ((100.0 - l.used_pct) / 100.0).clamp(0.0, 1.0) as f32;
     if left > 0.0 {
-        c.fill_round_rect(x, by, (bw * left).max(bh), bh, bh / 2.0, Ink::Black);
+        c.fill_round_rect(x, by, (w * left).max(bh), bh, bh / 2.0, Ink::Black);
     }
 
     if let Some(reset) = l.resets_at {
@@ -448,26 +357,151 @@ fn limit_row(c: &mut Canvas, f: &Fonts, name: &str, l: &Limit, now: DateTime<Tz>
         } else {
             format!("resets {} {}", reset.format("%a"), hm(&reset))
         };
-        c.text(&f.regular, 13.0, x, by + bh + 14.0, &when, Ink::Black);
-        return by + bh + 16.0;
+        c.text(&f.bold, SMALL, x, by + bh + 26.0, &when, Ink::Black);
     }
-    by + bh
 }
 
-// ---------------------------------------------------------------------------------------------
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::weather::Sky;
+    use chrono::TimeZone;
 
-fn notices(c: &mut Canvas, f: &Fonts, s: &Screen) {
-    if s.notices.is_empty() {
-        return;
+    fn now() -> DateTime<Tz> {
+        chrono_tz::Europe::Berlin
+            .with_ymd_and_hms(2026, 12, 9, 11, 20, 0)
+            .unwrap()
     }
-    let text = s.notices.join(" · ");
-    let size = 12.0;
-    let max = SPLIT_X - 20.0 - MARGIN;
-    let text = ellipsize(&f.medium, size, &text, max - 16.0);
-    let w = text_width(&f.medium, size, &text) + 16.0;
-    let h = 18.0;
-    let x = MARGIN - 8.0;
-    let y = HEIGHT as f32 - h - 10.0;
-    c.stroke_round_rect(x, y, w, h, h / 2.0, 1.2, Ink::Black);
-    c.text(&f.medium, size, x + 8.0, y + 13.0, &text, Ink::Black);
+
+    fn ev(title: &str, h: u32, len_min: i64, day: i64, all_day: bool) -> Event {
+        let d = now().date_naive() + TimeDelta::days(day);
+        let start = chrono_tz::Europe::Berlin
+            .from_local_datetime(&d.and_hms_opt(if all_day { 0 } else { h }, 0, 0).unwrap())
+            .unwrap();
+        let end = if all_day {
+            start + TimeDelta::days(1)
+        } else {
+            start + TimeDelta::minutes(len_min)
+        };
+        Event {
+            title: title.into(),
+            location: None,
+            start,
+            end,
+            all_day,
+        }
+    }
+
+    fn weather(temp: f64, rain: u8, sky: Sky) -> Weather {
+        Weather {
+            location: "Munich".into(),
+            temp,
+            sky,
+            is_day: true,
+            today_max: temp + 3.0,
+            today_min: temp - 2.0,
+            today_precip_prob: rain,
+        }
+    }
+
+    fn usage() -> Usage {
+        let reset = |h| Some((now() + TimeDelta::hours(h)).with_timezone(&chrono::Utc));
+        Usage {
+            session: Some(Limit {
+                used_pct: 12.0,
+                resets_at: reset(3),
+            }),
+            weekly: Some(Limit {
+                used_pct: 99.0,
+                resets_at: reset(60),
+            }),
+        }
+    }
+
+    /// Renders every case; with INKDAY_RENDER_DIR set, also writes them out as PNGs to look at.
+    #[test]
+    fn renders_edge_cases() {
+        let fonts = Fonts::load().unwrap();
+        let many = vec![
+            ev(
+                "Birthday 🎂 of someone with a very long name indeed",
+                0,
+                0,
+                0,
+                true,
+            ),
+            ev("Holiday", 0, 0, 0, true),
+            ev("Office closed", 0, 0, 0, true),
+            ev("Standup", 11, 30, 0, false),
+            ev(
+                "A meeting with an extremely long title that cannot possibly fit",
+                12,
+                60,
+                0,
+                false,
+            ),
+            ev("Lunch", 13, 60, 0, false),
+            ev("Review", 15, 60, 0, false),
+            ev("Gym", 18, 60, 0, false),
+        ];
+        let tomorrow_only = vec![
+            ev("Flight", 7, 120, 1, false),
+            ev("Dinner", 19, 90, 1, false),
+        ];
+        let w = weather(-12.4, 80, Sky::Thunder);
+        let u = usage();
+        let cases: Vec<(&str, Screen)> = vec![
+            (
+                "many",
+                Screen {
+                    now: now(),
+                    events: Some(&many),
+                    weather: Some(&w),
+                    claude: ClaudePanel::Usage(&u),
+                    notices: vec![],
+                },
+            ),
+            (
+                "empty_offline",
+                Screen {
+                    now: now(),
+                    events: Some(&[]),
+                    weather: None,
+                    claude: ClaudePanel::Unavailable("Usage not available right now"),
+                    notices: vec![
+                        "Calendar offline since 10:15".into(),
+                        "Weather offline".into(),
+                    ],
+                },
+            ),
+            (
+                "tomorrow_no_claude",
+                Screen {
+                    now: now(),
+                    events: Some(&tomorrow_only),
+                    weather: Some(&w),
+                    claude: ClaudePanel::Hidden,
+                    notices: vec![],
+                },
+            ),
+            (
+                "no_calendar",
+                Screen {
+                    now: now(),
+                    events: None,
+                    weather: Some(&w),
+                    claude: ClaudePanel::Usage(&u),
+                    notices: vec![],
+                },
+            ),
+        ];
+        for (name, screen) in cases {
+            let c = render(&fonts, &screen);
+            assert_eq!((c.width, c.height), (WIDTH, HEIGHT));
+            if let Ok(dir) = std::env::var("INKDAY_RENDER_DIR") {
+                c.save_png(&std::path::Path::new(&dir).join(format!("{name}.png")))
+                    .unwrap();
+            }
+        }
+    }
 }

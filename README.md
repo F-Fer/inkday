@@ -2,8 +2,8 @@
 
 A calm little e-paper dashboard for your desk. It shows what is left of your day:
 
-- **Your calendar**: today's appointments (and tomorrow's, if there is room), with the one happening right now highlighted
-- **The weather**: current conditions, today's high/low and chance of rain, and a forecast for the next hours
+- **Your calendar**: today's appointments (tomorrow's once today is done), with the one happening right now highlighted
+- **The weather**: the temperature and sky right now, today's high/low and the chance of rain
 - **Your Claude usage**: how much of your Claude Pro/Max session and weekly limits is left, and when they reset
 
 ![inkday preview](docs/preview.png)

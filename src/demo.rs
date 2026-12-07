@@ -5,7 +5,7 @@ use chrono_tz::Tz;
 
 use crate::calendar::Event;
 use crate::claude::{Limit, Usage};
-use crate::weather::{Hour, Sky, Weather};
+use crate::weather::{Sky, Weather};
 
 fn at(now: DateTime<Tz>, h: u32, m: u32, day: i64) -> DateTime<Tz> {
     let d = now.date_naive() + TimeDelta::days(day);
@@ -92,43 +92,15 @@ pub fn events(now: DateTime<Tz>) -> Vec<Event> {
     ]
 }
 
-pub fn weather(now: DateTime<Tz>) -> Weather {
-    let skies = [
-        Sky::Cloudy,
-        Sky::PartlyCloudy,
-        Sky::Snow,
-        Sky::Rain,
-        Sky::Clear,
-        Sky::Fog,
-    ];
-    let hours = (0..36)
-        .map(|i| {
-            let time = now + TimeDelta::hours(i);
-            let h = (now + TimeDelta::hours(i))
-                .format("%H")
-                .to_string()
-                .parse::<i32>()
-                .unwrap();
-            Hour {
-                time,
-                temp: -2.0 + 4.0 * ((h as f64 - 4.0) / 24.0 * std::f64::consts::TAU).sin(),
-                precip_prob: [0, 10, 40, 70, 20, 0][(i as usize / 3) % 6],
-                sky: skies[(i as usize / 3) % 6],
-                is_day: (8..17).contains(&h),
-            }
-        })
-        .collect();
+pub fn weather() -> Weather {
     Weather {
         location: "Munich".into(),
         temp: -1.4,
-        feels_like: -4.5,
         sky: Sky::PartlyCloudy,
         is_day: true,
         today_max: 2.0,
         today_min: -3.2,
         today_precip_prob: 40,
-        today_precip_mm: 1.2,
-        hours,
     }
 }
 

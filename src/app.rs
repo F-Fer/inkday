@@ -119,7 +119,7 @@ impl App {
             );
             self.calendar.update(r);
         }
-        let r = weather::fetch(&self.agent, &self.cfg.weather, self.tz, now);
+        let r = weather::fetch(&self.agent, &self.cfg.weather, self.tz);
         self.weather.update(r);
         if !self.cfg.claude.oauth_token.trim().is_empty() {
             let r = claude::fetch(&self.cfg.claude);

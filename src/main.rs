@@ -128,7 +128,7 @@ fn demo_canvas(at: Option<&str>) -> Result<Canvas> {
         None => Utc::now().with_timezone(&tz),
     };
     let events = demo::events(now);
-    let weather = demo::weather(now);
+    let weather = demo::weather();
     let usage = demo::claude(now);
     let screen = Screen {
         now,
@@ -147,7 +147,7 @@ fn check(path: &Option<PathBuf>) -> Result<()> {
     let agent = calendar::agent();
     let now = Utc::now().with_timezone(&tz);
 
-    match weather::fetch(&agent, &cfg.weather, tz, now) {
+    match weather::fetch(&agent, &cfg.weather, tz) {
         Ok(w) => println!(
             "Weather     ok: {} {:.1}°, {}",
             w.location,
