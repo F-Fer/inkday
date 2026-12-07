@@ -4,7 +4,7 @@ A 3D-printable case for the Waveshare 7.5" e-Paper V1 raw panel (640×384) and a
 with the Waveshare Universal e-Paper Driver HAT. The frame leans back 15°. Behind it a wedge-shaped
 pod holds the Pi and doubles as the stand. The power cable leaves from the side of the pod.
 
-![Case, front and back](preview.png)
+![The case on a desk](preview.jpg)
 
 About 189 × 130 mm from the front and 68 mm deep on the desk. It weighs about 160 g with the
 electronics inside.
@@ -32,7 +32,7 @@ Hardware, all screws self-tapping into the printed holes:
 
 ## Assembly
 
-![Exploded view](exploded.png)
+![Exploded view](exploded.jpg)
 
 1. Lay the bezel face down. Put the panel in face down, with its flex cable at the bottom (the
    wider part of the frame). Fold the flex cable gently back over the glass, without creasing it,
