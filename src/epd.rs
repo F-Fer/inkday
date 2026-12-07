@@ -101,16 +101,20 @@ impl Epd {
         self.data(&[0x37, 0x00])?;
         self.command(0x00)?; // panel setting
         self.data(&[0xCF, 0x08])?;
-        // Booster soft start: 10 ms soft start, driving strength 3, min. off time 6.58 us for
-        // all three phases. Waveshare's V1 demo uses 0xC7, 0xCC, 0x28, whose phase A/B strength
-        // (1 and 2 of 8) is too weak: rows with a lot of switching then sag and leave light
-        // horizontal streaks in black areas. 0x17 is the value Waveshare's V2 driver uses.
+        // Booster soft start (UC8159c R06h): 10 ms soft start, driving strength 3 of 6, minimum
+        // off time 6.77 us, for all three phases. Waveshare's V1 demo sends 0xC7, 0xCC, 0x28,
+        // whose phase A/B strength codes (000b, 001b) are reserved in the datasheet; with them,
+        // black areas and thin strokes come out with light horizontal streaks. Strength 5 draws
+        // thin strokes best but puts dark streaks into white areas below large black ones, and
+        // strength 6 breaks the image, so stay at 3.
         self.command(0x06)?;
-        self.data(&[0x17, 0x17, 0x17])?;
+        self.data(&[0x27, 0x27, 0x27])?;
         self.command(0x04)?; // power on
         self.wait_idle("power on", Duration::from_secs(5))?;
-        self.command(0x30)?; // PLL: 50 Hz
-        self.data(&[0x3C])?;
+        // PLL: 33 Hz (M=7, N=6) instead of Waveshare's 50 Hz (0x3C). The longer line time drives
+        // thin strokes more reliably; a full refresh takes ~6.3 s instead of ~4.2 s.
+        self.command(0x30)?;
+        self.data(&[0x3E])?;
         self.command(0x41)?; // temperature sensor: internal
         self.data(&[0x00])?;
         self.command(0x50)?; // VCOM and data interval
@@ -126,8 +130,12 @@ impl Epd {
         ])?;
         self.command(0x82)?; // VCOM DC
         self.data(&[0x1E])?;
-        self.command(0xE5)?; // flash mode
+        self.command(0xE5)?; // flash mode: load the waveform from the SPI flash on the panel's FPC
         self.data(&[0x03])?;
+        // Source power saving (R E3h): SD_W = 7.5 us whenever a source output flips polarity,
+        // which evens out thin strokes a little further.
+        self.command(0xE3)?;
+        self.data(&[0x0F])?;
         Ok(())
     }
 
