@@ -16,6 +16,7 @@ event starts or ends. It sleeps at night and leaves the display alone when nothi
 - A Raspberry Pi with Wi-Fi (tested on a Pi 3 Model B; any model with the 40-pin header should work)
 - A **Waveshare 7.5" e-Paper display V1** (640×384, black/white) with the **Waveshare e-Paper HAT**
 - A microSD card and a power supply
+- Optionally a 3D printer: [`case/`](case/) has a desk case for the panel and a Pi 3B
 
 On the HAT, set **Display Config** to **B** and **Interface Config** to **0**.
 
