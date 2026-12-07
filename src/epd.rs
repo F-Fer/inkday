@@ -101,8 +101,12 @@ impl Epd {
         self.data(&[0x37, 0x00])?;
         self.command(0x00)?; // panel setting
         self.data(&[0xCF, 0x08])?;
-        self.command(0x06)?; // booster soft start
-        self.data(&[0xC7, 0xCC, 0x28])?;
+        // Booster soft start: 10 ms soft start, driving strength 3, min. off time 6.58 us for
+        // all three phases. Waveshare's V1 demo uses 0xC7, 0xCC, 0x28, whose phase A/B strength
+        // (1 and 2 of 8) is too weak: rows with a lot of switching then sag and leave light
+        // horizontal streaks in black areas. 0x17 is the value Waveshare's V2 driver uses.
+        self.command(0x06)?;
+        self.data(&[0x17, 0x17, 0x17])?;
         self.command(0x04)?; // power on
         self.wait_idle("power on", Duration::from_secs(5))?;
         self.command(0x30)?; // PLL: 50 Hz
