@@ -10,8 +10,6 @@ A calm little e-paper dashboard for your desk. It shows what is left of your day
 - **The weather**: the temperature and sky right now, today's high/low and the chance of rain
 - **Your Claude usage**: how much of your Claude Pro/Max session and weekly limits is left, and when they reset
 
-![The dashboard layout](docs/preview.png)
-
 inkday is a single Rust binary for the Raspberry Pi. It refreshes every 15 minutes (configurable), and also when an
 event starts or ends. It sleeps at night and leaves the display alone when nothing changed.
 
@@ -35,7 +33,7 @@ connect the display, boot and log in with `ssh <user>@<hostname>.local`.
 ### 2. Install inkday
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/YOUR-GITHUB-USER/inkday/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/F-Fer/inkday/main/install.sh | sudo bash
 ```
 
 This installs the binary, turns on SPI, creates a system service and writes an example config to

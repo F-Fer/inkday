@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs or updates inkday on a Raspberry Pi running Raspberry Pi OS.
 #
-#   curl -fsSL https://raw.githubusercontent.com/YOUR-GITHUB-USER/inkday/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/F-Fer/inkday/main/install.sh | sudo bash
 #
 # Options (environment variables):
 #   INKDAY_VERSION=v0.1.0   install a specific release instead of the latest one
@@ -9,7 +9,7 @@
 #   INKDAY_SKIP_CLAUDE=1    do not install Claude Code (only needed for the Claude usage panel)
 set -euo pipefail
 
-REPO="${INKDAY_REPO:-YOUR-GITHUB-USER/inkday}"
+REPO="${INKDAY_REPO:-F-Fer/inkday}"
 BIN=/usr/local/bin/inkday
 CONF_DIR=/etc/inkday
 CONF="$CONF_DIR/config.toml"

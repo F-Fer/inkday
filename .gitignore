@@ -1,6 +1,5 @@
 /target
 /config.toml
 *.png
-!docs/*.png
 !case/*.png
 __pycache__/
